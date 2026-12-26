@@ -118,6 +118,43 @@ function openText(id) {
   document.getElementById('main').scrollTop = 0;
 }
 
+/* ── Dernière lecture (mémorisée dans le navigateur) ── */
+var LAST_KEY = 'madrasa-derniere-lecture';
+
+function getLast() {
+  try {
+    var L = JSON.parse(localStorage.getItem(LAST_KEY) || 'null');
+    if (!L || !L.id || !L.level) return null;
+    var txt = (TEXTS[L.level] || []).filter(function(x) { return x.id === L.id; })[0];
+    if (!txt) return null;            /* texte supprimé ou renommé */
+    L.txt = txt;
+    return L;
+  } catch (e) { return null; }
+}
+
+function saveLast(level, id, scroll) {
+  try {
+    var L = getLast();
+    var keep = L && L.level === level && L.id === id;
+    localStorage.setItem(LAST_KEY, JSON.stringify({
+      level:  level,
+      id:     id,
+      scroll: (scroll != null) ? scroll : (keep ? (L.scroll || 0) : 0)
+    }));
+  } catch (e) { /* stockage indisponible : on ignore */ }
+}
+
+function goLast() {
+  var L = getLast();
+  if (!L) return;
+  S.mode   = 'texts';
+  S.level  = L.level;
+  S.textId = L.id;
+  renderNav();
+  renderMain();
+  document.getElementById('main').scrollTop = L.scroll || 0;
+}
+
 function goBack() {
   S.textId = null;
   renderMain();
@@ -234,6 +271,24 @@ function renderNav() {
     + '<div class="nav-sep"></div>'
     + btnLessons
     + btnVocab;
+  renderLast();
+}
+
+function renderLast() {
+  var box = document.getElementById('last-read');
+  if (!box) return;
+  var L = getLast();
+  if (!L) { box.innerHTML = ''; return; }
+  var title = L.txt.titleFr || L.id;
+  var here  = S.mode === 'texts' && S.textId === L.id;
+  box.innerHTML = '<button class="lvl-btn last-btn' + (here ? ' active' : '') + '" onclick="goLast()"'
+                + ' title="Reprendre la lecture : ' + title.replace(/"/g, '&quot;') + '">'
+                + '<span class="lvl-tag">🔖</span>'
+                + '<span class="last-txt">'
+                +   '<span class="last-lbl">Dernière lecture</span>'
+                +   '<span class="last-ttl">' + L.level + ' · ' + title + '</span>'
+                + '</span>'
+                + '</button>';
 }
 
 /* ═══════════════════════════════════════════════
@@ -247,7 +302,7 @@ function renderMain() {
   if (S.textId) {
     var txts = TEXTS[S.level] || [];
     var txt  = txts.filter(function(x) { return x.id === S.textId; })[0];
-    if (txt) { el.innerHTML = renderText(txt); return; }
+    if (txt) { el.innerHTML = renderText(txt); saveLast(S.level, txt.id); renderLast(); return; }
   }
   el.innerHTML = renderOverview();
 }
@@ -616,6 +671,19 @@ document.addEventListener('click', function(e) {
     document.querySelectorAll('.wg.pinned').forEach(function(el) { el.classList.remove('pinned'); });
   }
 }, true);
+
+/* ═══════════════════════════════════════════════
+   DERNIÈRE LECTURE — position de défilement
+═══════════════════════════════════════════════ */
+(function() {
+  var timer = null;
+  document.getElementById('main').addEventListener('scroll', function() {
+    if (S.mode !== 'texts' || !S.textId) return;
+    var el = this;
+    clearTimeout(timer);
+    timer = setTimeout(function() { saveLast(S.level, S.textId, el.scrollTop); }, 400);
+  });
+}());
 
 /* ═══════════════════════════════════════════════
    INIT
